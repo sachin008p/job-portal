@@ -2,7 +2,8 @@ package com.jobportal.controller;
 import com.jobportal.entity.*;
 import com.jobportal.repo.*;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.ResponseEntity;
+import org.springframework.core.io.*;
+import org.springframework.http.*;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
@@ -44,7 +45,39 @@ public class ApplicationController {
     var ap = apps.findById(id).orElse(null);
     if (ap == null) return ResponseEntity.notFound().build();
     if (!ap.getJob().getRecruiter().getEmail().equals(a.getName())) return ResponseEntity.status(403).build();
-    ap.setStatus(Application.Status.valueOf(body.get("status")));
+    String rawStatus = body.get("status");
+    if (rawStatus != null && !rawStatus.isBlank()) {
+      try { ap.setStatus(Application.Status.valueOf(rawStatus.trim().toUpperCase())); }
+      catch (IllegalArgumentException ex) { return ResponseEntity.badRequest().body(Map.of("error", "Invalid status")); }
+    }
+    if (body.containsKey("notes")) {
+      String notes = body.get("notes");
+      ap.setNotes(notes == null ? null : notes.trim());
+    }
     return ResponseEntity.ok(apps.save(ap));
+  }
+  @GetMapping("/applications/{id}/resume") @PreAuthorize("hasAnyRole('RECRUITER','CANDIDATE')")
+  public ResponseEntity<Resource> resume(@PathVariable Long id, Authentication a) throws Exception {
+    var ap = apps.findById(id).orElse(null);
+    if (ap == null) return ResponseEntity.notFound().build();
+    boolean isOwnerRecruiter = ap.getJob().getRecruiter().getEmail().equals(a.getName());
+    boolean isApplicant = ap.getCandidate().getEmail().equals(a.getName());
+    if (!isOwnerRecruiter && !isApplicant) return ResponseEntity.status(403).build();
+    Path file = Paths.get(ap.getResumePath()).toAbsolutePath().normalize();
+    if (!Files.exists(file)) return ResponseEntity.notFound().build();
+    Resource res = new UrlResource(file.toUri());
+    return ResponseEntity.ok()
+      .contentType(MediaType.APPLICATION_PDF)
+      .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"resume-" + id + ".pdf\"")
+      .body(res);
+  }
+  @GetMapping("/applications/analytics") @PreAuthorize("hasRole('RECRUITER')")
+  public Map<String,Object> analytics(Authentication a){
+    var myJobs = jobs.findByRecruiterEmailOrderByCreatedAtDesc(a.getName());
+    var myApps = apps.findByJobRecruiterEmail(a.getName());
+    var byStatus = new LinkedHashMap<String, Long>();
+    for (var s : Application.Status.values()) byStatus.put(s.name(), 0L);
+    for (var ap : myApps) byStatus.merge(ap.getStatus().name(), 1L, Long::sum);
+    return Map.of("totalJobs", myJobs.size(), "totalApplications", myApps.size(), "byStatus", byStatus);
   }
 }

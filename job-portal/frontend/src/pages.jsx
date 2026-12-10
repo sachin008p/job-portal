@@ -147,34 +147,108 @@ export function Dashboard() {
 
 function CandidateBoard() {
   const [apps, setApps] = useState([])
-  useEffect(() => { api.get('/applications/my').then(r => setApps(r.data)) }, [])
+  const [err, setErr] = useState('')
+  useEffect(() => {
+    api.get('/applications/my').then(r => setApps(r.data)).catch(x => setErr(errMsg(x)))
+  }, [])
   return (<><h1>My applications</h1>
-    {apps.length === 0 && <p className="empty">You have not applied to any job yet. Browse jobs and apply with your resume.</p>}
-    {apps.map(a => <article key={a.id} className="job"><h2>{a.job.title}</h2>
+    {err && <p className="error">{err}</p>}
+    {!err && apps.length === 0 && <p className="empty">You have not applied to any job yet. Browse jobs and apply with your resume.</p>}
+    {apps.map(a => <article key={a.id} className="job">
+      <h2><Link className="job-link" to={`/jobs/${a.job.id}`}>{a.job.title}</Link></h2>
       <p className="meta">{a.job.location} · applied {new Date(a.appliedAt).toLocaleDateString('en-IN')}</p>
-      <span className={`tag ${a.status}`}>{a.status}</span></article>)}</>)
+      <span className={`tag ${a.status}`}>{a.status}</span>
+      {a.notes && <p className="meta">Recruiter note: {a.notes}</p>}
+    </article>)}</>)
 }
 
 function RecruiterBoard() {
-  const [jobs, setJobs] = useState([]); const [apps, setApps] = useState({}); const [open, setOpen] = useState(null)
-  const load = () => api.get('/jobs', { params: { size: 100 } }).then(r => setJobs(r.data.content))
+  const [jobs, setJobs] = useState([])
+  const [stats, setStats] = useState(null)
+  const [apps, setApps] = useState({})
+  const [notes, setNotes] = useState({})
+  const [open, setOpen] = useState(null)
+  const [err, setErr] = useState('')
+
+  const load = () => {
+    setErr('')
+    Promise.all([api.get('/jobs/my'), api.get('/applications/analytics')])
+      .then(([jRes, sRes]) => { setJobs(jRes.data); setStats(sRes.data) })
+      .catch(x => setErr(errMsg(x)))
+  }
   useEffect(() => { load() }, [])
-  const mine = JSON.parse(localStorage.getItem('user')).name
-  const show = async id => { setOpen(id); const r = await api.get(`/jobs/${id}/applications`); setApps(a => ({ ...a, [id]: r.data })) }
-  const setStatus = async (id, jobId, status) => { await api.patch(`/applications/${id}/status`, { status }); show(jobId) }
-  const del = async id => { await api.delete(`/jobs/${id}`); load() }
-  const myJobs = jobs.filter(j => j.recruiter?.name === mine)
+
+  const show = async id => {
+    setOpen(id); setErr('')
+    try {
+      const r = await api.get(`/jobs/${id}/applications`)
+      setApps(a => ({ ...a, [id]: r.data }))
+      setNotes(n => {
+        const next = { ...n }
+        r.data.forEach(ap => { if (next[ap.id] === undefined) next[ap.id] = ap.notes || '' })
+        return next
+      })
+    } catch (x) { setErr(errMsg(x)) }
+  }
+  const updateApp = async (id, jobId, payload) => {
+    setErr('')
+    try {
+      await api.patch(`/applications/${id}/status`, payload)
+      await show(jobId)
+      const sRes = await api.get('/applications/analytics')
+      setStats(sRes.data)
+    } catch (x) { setErr(errMsg(x)) }
+  }
+  const openResume = async id => {
+    setErr('')
+    try {
+      const res = await api.get(`/applications/${id}/resume`, { responseType: 'blob' })
+      const url = URL.createObjectURL(res.data)
+      window.open(url, '_blank', 'noopener,noreferrer')
+    } catch (x) { setErr(errMsg(x)) }
+  }
+  const del = async id => {
+    setErr('')
+    try { await api.delete(`/jobs/${id}`); load() } catch (x) { setErr(errMsg(x)) }
+  }
+
   return (<><h1>My postings</h1>
-    {myJobs.length === 0 && <p className="empty">You have not posted a job yet. Use the form on the Jobs page.</p>}
-    {myJobs.map(j => (
-      <article key={j.id} className="job"><h2>{j.title}</h2><p className="meta">{j.location}</p>
+    {err && <p className="error">{err}</p>}
+    {stats && (
+      <div className="stats-grid">
+        <div className="stat-card"><span className="stat-num">{stats.totalJobs}</span><span className="stat-label">Postings</span></div>
+        <div className="stat-card"><span className="stat-num">{stats.totalApplications}</span><span className="stat-label">Applicants</span></div>
+        <div className="stat-card"><span className="stat-num">{stats.byStatus?.SHORTLISTED ?? 0}</span><span className="stat-label">Shortlisted</span></div>
+        <div className="stat-card"><span className="stat-num">{stats.byStatus?.INTERVIEWING ?? 0}</span><span className="stat-label">Interviewing</span></div>
+        <div className="stat-card"><span className="stat-num">{stats.byStatus?.HIRED ?? 0}</span><span className="stat-label">Hired</span></div>
+        <div className="stat-card"><span className="stat-num">{stats.byStatus?.REJECTED ?? 0}</span><span className="stat-label">Rejected</span></div>
+      </div>
+    )}
+    {!err && jobs.length === 0 && <p className="empty">You have not posted a job yet. Use the form on the Jobs page.</p>}
+    {jobs.map(j => (
+      <article key={j.id} className="job">
+        <h2><Link className="job-link" to={`/jobs/${j.id}`}>{j.title}</Link></h2>
+        <p className="meta">{j.location}</p>
         <div className="row"><button className="btn small" onClick={() => show(j.id)}>View applicants</button>
           <button className="btn small ghost" onClick={() => del(j.id)}>Delete job</button></div>
         {open === j.id && (apps[j.id]?.length ? apps[j.id].map(a => (
-          <div key={a.id} className="applicant"><strong>{a.candidate.name}</strong> <span className="meta">{a.candidate.email}</span>
-            <span className={`tag ${a.status}`}>{a.status}</span>
-            <button className="link" onClick={() => setStatus(a.id, j.id, 'SHORTLISTED')}>Shortlist</button>
-            <button className="link" onClick={() => setStatus(a.id, j.id, 'REJECTED')}>Reject</button></div>))
+          <div key={a.id} className="applicant">
+            <div>
+              <strong>{a.candidate.name}</strong> <span className="meta">{a.candidate.email}</span>
+              <span className={`tag ${a.status}`}>{a.status}</span>
+              <button className="link" onClick={() => openResume(a.id)}>View resume (PDF)</button>
+            </div>
+            <div className="row" style={{ marginTop: 6 }}>
+              <button className="link" onClick={() => updateApp(a.id, j.id, { status: 'SHORTLISTED' })}>Shortlist</button>
+              <button className="link" onClick={() => updateApp(a.id, j.id, { status: 'INTERVIEWING' })}>Interview</button>
+              <button className="link" onClick={() => updateApp(a.id, j.id, { status: 'HIRED' })}>Hire</button>
+              <button className="link" onClick={() => updateApp(a.id, j.id, { status: 'REJECTED' })}>Reject</button>
+            </div>
+            <div className="notes-row">
+              <input placeholder="Add recruiter notes…" value={notes[a.id] ?? ''} onChange={e => setNotes(n => ({ ...n, [a.id]: e.target.value }))} />
+              <button className="btn small ghost" onClick={() => updateApp(a.id, j.id, { notes: notes[a.id] ?? '' })}>Save note</button>
+            </div>
+          </div>))
           : <p className="empty">No applicants yet.</p>)}
       </article>))}</>)
 }
