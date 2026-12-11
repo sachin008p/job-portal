@@ -3,14 +3,29 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import api, { errMsg } from './api.js'
 import { useAuth } from './AuthContext.jsx'
 
+function useSavedJobs() {
+  const [saved, setSaved] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('savedJobs') || '[]') } catch { return [] }
+  })
+  const toggle = id => setSaved(prev => {
+    const next = prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]
+    localStorage.setItem('savedJobs', JSON.stringify(next))
+    return next
+  })
+  return { saved, toggle, isSaved: id => saved.includes(id) }
+}
+
 export function AuthForm({ mode }) {
   const { login } = useAuth(); const nav = useNavigate()
   const [f, setF] = useState({ name: '', email: '', password: '', role: 'CANDIDATE' })
   const [err, setErr] = useState('')
+  const [busy, setBusy] = useState(false)
   const set = k => e => setF({ ...f, [k]: e.target.value })
   const submit = async e => {
-    e.preventDefault(); setErr('')
-    try { const { data } = await api.post(`/auth/${mode}`, f); login(data); nav('/') } catch (x) { setErr(errMsg(x)) }
+    e.preventDefault(); setErr(''); setBusy(true)
+    try { const { data } = await api.post(`/auth/${mode}`, f); login(data); nav('/') }
+    catch (x) { setErr(errMsg(x)) }
+    finally { setBusy(false) }
   }
   return (
     <form className="panel narrow" onSubmit={submit}>
@@ -22,36 +37,76 @@ export function AuthForm({ mode }) {
       <label>Email<input type="email" required value={f.email} onChange={set('email')} /></label>
       <label>Password<input type="password" required minLength={6} value={f.password} onChange={set('password')} /></label>
       {err && <p className="error">{err}</p>}
-      <button className="btn">{mode === 'login' ? 'Log in' : 'Create account'}</button>
+      <button className="btn" disabled={busy}>{busy ? 'Please wait…' : (mode === 'login' ? 'Log in' : 'Create account')}</button>
     </form>)
 }
 
 export function Jobs() {
   const { user } = useAuth()
+  const { saved, toggle, isSaved } = useSavedJobs()
   const [q, setQ] = useState({ keyword: '', location: '' })
   const [page, setPage] = useState(0)
   const [data, setData] = useState({ content: [], totalPages: 0 })
+  const [loading, setLoading] = useState(false)
+  const [onlySaved, setOnlySaved] = useState(false)
   const [msg, setMsg] = useState('')
-  const load = (p = page) => api.get('/jobs', { params: { ...q, page: p } }).then(r => setData(r.data))
-  useEffect(() => { load() }, [page])
+
+  const load = (p = page, query = q) => {
+    setLoading(true)
+    api.get('/jobs', { params: { ...query, page: p } })
+      .then(r => setData(r.data))
+      .catch(x => setMsg(errMsg(x)))
+      .finally(() => setLoading(false))
+  }
+
+  useEffect(() => {
+    const t = setTimeout(() => load(page, q), 250)
+    return () => clearTimeout(t)
+  }, [page, q.keyword, q.location])
+
+  useEffect(() => {
+    if (!msg) return
+    const t = setTimeout(() => setMsg(''), 4000)
+    return () => clearTimeout(t)
+  }, [msg])
+
   const apply = async (id, file) => {
     if (!file) return
     const fd = new FormData(); fd.append('resume', file)
     try { await api.post(`/jobs/${id}/apply`, fd); setMsg('Application sent.') } catch (x) { setMsg(errMsg(x)) }
   }
+
+  const clearFilters = () => { setQ({ keyword: '', location: '' }); setOnlySaved(false); setPage(0) }
+  const visible = onlySaved ? data.content.filter(j => isSaved(j.id)) : data.content
+  const hasFilters = Boolean(q.keyword || q.location || onlySaved)
+
   return (<>
-    <form className="search" onSubmit={e => { e.preventDefault(); setPage(0); load(0) }}>
-      <input placeholder="Job title or keyword" value={q.keyword} onChange={e => setQ({ ...q, keyword: e.target.value })} />
-      <input placeholder="Location" value={q.location} onChange={e => setQ({ ...q, location: e.target.value })} />
+    <form className="search" onSubmit={e => { e.preventDefault(); setPage(0); load(0, q) }}>
+      <input placeholder="Job title or keyword" value={q.keyword} onChange={e => { setPage(0); setQ({ ...q, keyword: e.target.value }) }} />
+      <input placeholder="Location" value={q.location} onChange={e => { setPage(0); setQ({ ...q, location: e.target.value }) }} />
       <button className="btn">Search jobs</button>
     </form>
-    {user?.role === 'RECRUITER' && <PostJob onDone={() => load(0)} />}
-    {msg && <p className="notice">{msg}</p>}
-    {data.content.length === 0 && <p className="empty">No jobs match your search. Try a broader keyword.</p>}
+    <div className="filter-bar">
+      <div className="row">
+        <button type="button" className={`bookmark-btn ${onlySaved ? 'saved' : ''}`} onClick={() => setOnlySaved(s => !s)}>
+          {onlySaved ? `★ Saved (${saved.length})` : `☆ Saved (${saved.length})`}
+        </button>
+        {hasFilters && <button type="button" className="link" onClick={clearFilters}>Clear filters</button>}
+      </div>
+      {loading && <span className="meta">Updating results…</span>}
+    </div>
+    {user?.role === 'RECRUITER' && <PostJob onDone={() => load(0, q)} />}
+    {msg && <div className="notice"><span>{msg}</span><button type="button" className="link" onClick={() => setMsg('')}>✕</button></div>}
+    {!loading && visible.length === 0 && <p className="empty">No jobs match your search. Try a broader keyword.</p>}
     <div className="list">
-      {data.content.map(j => (
+      {visible.map(j => (
         <article key={j.id} className="job">
-          <h2><Link className="job-link" to={`/jobs/${j.id}`}>{j.title}</Link></h2>
+          <div className="job-head">
+            <h2><Link className="job-link" to={`/jobs/${j.id}`}>{j.title}</Link></h2>
+            <button type="button" className={`bookmark-btn ${isSaved(j.id) ? 'saved' : ''}`} onClick={() => toggle(j.id)}>
+              {isSaved(j.id) ? '★ Saved' : '☆ Save'}
+            </button>
+          </div>
           <p className="meta">{j.location} · ₹{j.salary?.toLocaleString('en-IN')} per year · posted by {j.recruiter?.name}</p>
           <p>{j.description}</p>
           {user?.role === 'CANDIDATE' && (
@@ -60,9 +115,9 @@ export function Jobs() {
         </article>))}
     </div>
     <div className="pager">
-      <button className="btn ghost" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</button>
+      <button className="btn ghost" disabled={page === 0} onClick={() => { setPage(page - 1); window.scrollTo({ top: 0, behavior: 'smooth' }) }}>Previous</button>
       <span>Page {page + 1} of {Math.max(data.totalPages, 1)}</span>
-      <button className="btn ghost" disabled={page + 1 >= data.totalPages} onClick={() => setPage(page + 1)}>Next</button>
+      <button className="btn ghost" disabled={page + 1 >= data.totalPages} onClick={() => { setPage(page + 1); window.scrollTo({ top: 0, behavior: 'smooth' }) }}>Next</button>
     </div>
   </>)
 }
@@ -70,10 +125,13 @@ export function Jobs() {
 function PostJob({ onDone }) {
   const [f, setF] = useState({ title: '', description: '', location: '', salary: '' })
   const [err, setErr] = useState('')
+  const [busy, setBusy] = useState(false)
   const set = k => e => setF({ ...f, [k]: e.target.value })
   const submit = async e => {
-    e.preventDefault(); setErr('')
-    try { await api.post('/jobs', { ...f, salary: Number(f.salary) }); setF({ title: '', description: '', location: '', salary: '' }); onDone() } catch (x) { setErr(errMsg(x)) }
+    e.preventDefault(); setErr(''); setBusy(true)
+    try { await api.post('/jobs', { ...f, salary: Number(f.salary) }); setF({ title: '', description: '', location: '', salary: '' }); onDone() }
+    catch (x) { setErr(errMsg(x)) }
+    finally { setBusy(false) }
   }
   return (
     <form className="panel" onSubmit={submit}>
@@ -83,13 +141,14 @@ function PostJob({ onDone }) {
         <input placeholder="Yearly salary (₹)" type="number" required value={f.salary} onChange={set('salary')} /></div>
       <textarea placeholder="What will this person do?" required value={f.description} onChange={set('description')} />
       {err && <p className="error">{err}</p>}
-      <button className="btn">Publish job</button>
+      <button className="btn" disabled={busy}>{busy ? 'Publishing…' : 'Publish job'}</button>
     </form>)
 }
 
 export function JobDetail() {
   const { id } = useParams()
   const { user } = useAuth()
+  const { toggle, isSaved } = useSavedJobs()
   const [job, setJob] = useState(null)
   const [loading, setLoading] = useState(true)
   const [err, setErr] = useState('')
@@ -102,6 +161,12 @@ export function JobDetail() {
       .catch(x => setErr(x.response?.status === 404 ? 'Job not found.' : errMsg(x)))
       .finally(() => setLoading(false))
   }, [id])
+
+  useEffect(() => {
+    if (!msg) return
+    const t = setTimeout(() => setMsg(''), 4000)
+    return () => clearTimeout(t)
+  }, [msg])
 
   const apply = async file => {
     if (!file) return
@@ -121,13 +186,18 @@ export function JobDetail() {
     <>
       <Link className="back-link" to="/">← Back to all jobs</Link>
       <article className="panel">
-        <h1>{job.title}</h1>
+        <div className="job-head">
+          <h1>{job.title}</h1>
+          <button type="button" className={`bookmark-btn ${isSaved(job.id) ? 'saved' : ''}`} onClick={() => toggle(job.id)}>
+            {isSaved(job.id) ? '★ Saved' : '☆ Save'}
+          </button>
+        </div>
         <p className="meta">
           {job.location} · ₹{job.salary?.toLocaleString('en-IN')} per year · posted by {job.recruiter?.name}
           {job.createdAt && ` · ${new Date(job.createdAt).toLocaleDateString('en-IN')}`}
         </p>
         <p className="job-desc">{job.description}</p>
-        {msg && <p className="notice">{msg}</p>}
+        {msg && <div className="notice"><span>{msg}</span><button type="button" className="link" onClick={() => setMsg('')}>✕</button></div>}
         <div className="row">
           {user?.role === 'CANDIDATE' && (
             <label className="btn file">Apply with resume (PDF)
@@ -168,6 +238,7 @@ function RecruiterBoard() {
   const [apps, setApps] = useState({})
   const [notes, setNotes] = useState({})
   const [open, setOpen] = useState(null)
+  const [confirmDel, setConfirmDel] = useState(null)
   const [err, setErr] = useState('')
 
   const load = () => {
@@ -209,7 +280,7 @@ function RecruiterBoard() {
   }
   const del = async id => {
     setErr('')
-    try { await api.delete(`/jobs/${id}`); load() } catch (x) { setErr(errMsg(x)) }
+    try { await api.delete(`/jobs/${id}`); setConfirmDel(null); load() } catch (x) { setErr(errMsg(x)) }
   }
 
   return (<><h1>My postings</h1>
@@ -229,8 +300,10 @@ function RecruiterBoard() {
       <article key={j.id} className="job">
         <h2><Link className="job-link" to={`/jobs/${j.id}`}>{j.title}</Link></h2>
         <p className="meta">{j.location}</p>
-        <div className="row"><button className="btn small" onClick={() => show(j.id)}>View applicants</button>
-          <button className="btn small ghost" onClick={() => del(j.id)}>Delete job</button></div>
+        <div className="row"><button className="btn small" onClick={() => setOpen(open === j.id ? null : (show(j.id), j.id))}>{open === j.id ? 'Hide applicants' : 'View applicants'}</button>
+          {confirmDel === j.id
+            ? <><button className="btn small danger" onClick={() => del(j.id)}>Confirm delete</button><button className="btn small ghost" onClick={() => setConfirmDel(null)}>Cancel</button></>
+            : <button className="btn small ghost" onClick={() => setConfirmDel(j.id)}>Delete job</button>}</div>
         {open === j.id && (apps[j.id]?.length ? apps[j.id].map(a => (
           <div key={a.id} className="applicant">
             <div>
