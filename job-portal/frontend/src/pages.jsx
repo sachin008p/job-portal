@@ -44,16 +44,22 @@ export function AuthForm({ mode }) {
 export function Jobs() {
   const { user } = useAuth()
   const { saved, toggle, isSaved } = useSavedJobs()
-  const [q, setQ] = useState({ keyword: '', location: '' })
+  const [q, setQ] = useState({ keyword: '', location: '', minSalary: '', sort: 'newest' })
   const [page, setPage] = useState(0)
   const [data, setData] = useState({ content: [], totalPages: 0 })
   const [loading, setLoading] = useState(false)
   const [onlySaved, setOnlySaved] = useState(false)
   const [msg, setMsg] = useState('')
 
+  const buildParams = (p, query) => {
+    const params = { keyword: query.keyword, location: query.location, sort: query.sort, page: p }
+    if (query.minSalary !== '') params.minSalary = Number(query.minSalary)
+    return params
+  }
+
   const load = (p = page, query = q) => {
     setLoading(true)
-    api.get('/jobs', { params: { ...query, page: p } })
+    api.get('/jobs', { params: buildParams(p, query) })
       .then(r => setData(r.data))
       .catch(x => setMsg(errMsg(x)))
       .finally(() => setLoading(false))
@@ -62,7 +68,7 @@ export function Jobs() {
   useEffect(() => {
     const t = setTimeout(() => load(page, q), 250)
     return () => clearTimeout(t)
-  }, [page, q.keyword, q.location])
+  }, [page, q.keyword, q.location, q.minSalary, q.sort])
 
   useEffect(() => {
     if (!msg) return
@@ -76,15 +82,21 @@ export function Jobs() {
     try { await api.post(`/jobs/${id}/apply`, fd); setMsg('Application sent.') } catch (x) { setMsg(errMsg(x)) }
   }
 
-  const clearFilters = () => { setQ({ keyword: '', location: '' }); setOnlySaved(false); setPage(0) }
+  const clearFilters = () => { setQ({ keyword: '', location: '', minSalary: '', sort: 'newest' }); setOnlySaved(false); setPage(0) }
   const visible = onlySaved ? data.content.filter(j => isSaved(j.id)) : data.content
-  const hasFilters = Boolean(q.keyword || q.location || onlySaved)
+  const hasFilters = Boolean(q.keyword || q.location || q.minSalary || q.sort !== 'newest' || onlySaved)
 
   return (<>
-    <form className="search" onSubmit={e => { e.preventDefault(); setPage(0); load(0, q) }}>
+    <form className="search search-wide" onSubmit={e => { e.preventDefault(); setPage(0); load(0, q) }}>
       <input placeholder="Job title or keyword" value={q.keyword} onChange={e => { setPage(0); setQ({ ...q, keyword: e.target.value }) }} />
       <input placeholder="Location" value={q.location} onChange={e => { setPage(0); setQ({ ...q, location: e.target.value }) }} />
-      <button className="btn">Search jobs</button>
+      <input type="number" min="0" placeholder="Min salary (₹)" value={q.minSalary} onChange={e => { setPage(0); setQ({ ...q, minSalary: e.target.value }) }} />
+      <select value={q.sort} onChange={e => { setPage(0); setQ({ ...q, sort: e.target.value }) }}>
+        <option value="newest">Newest first</option>
+        <option value="salary_desc">Highest salary</option>
+        <option value="salary_asc">Lowest salary</option>
+      </select>
+      <button className="btn">Search</button>
     </form>
     <div className="filter-bar">
       <div className="row">
@@ -238,6 +250,9 @@ function RecruiterBoard() {
   const [apps, setApps] = useState({})
   const [notes, setNotes] = useState({})
   const [open, setOpen] = useState(null)
+  const [editing, setEditing] = useState(null)
+  const [editForm, setEditForm] = useState({ title: '', location: '', salary: '', description: '' })
+  const [savingEdit, setSavingEdit] = useState(false)
   const [confirmDel, setConfirmDel] = useState(null)
   const [err, setErr] = useState('')
 
@@ -282,6 +297,18 @@ function RecruiterBoard() {
     setErr('')
     try { await api.delete(`/jobs/${id}`); setConfirmDel(null); load() } catch (x) { setErr(errMsg(x)) }
   }
+  const startEdit = j => {
+    setEditing(j.id)
+    setEditForm({ title: j.title, location: j.location, salary: j.salary ?? '', description: j.description })
+  }
+  const saveEdit = async e => {
+    e.preventDefault(); setErr(''); setSavingEdit(true)
+    try {
+      await api.put(`/jobs/${editing}`, { ...editForm, salary: Number(editForm.salary) })
+      setEditing(null); load()
+    } catch (x) { setErr(errMsg(x)) }
+    finally { setSavingEdit(false) }
+  }
 
   return (<><h1>My postings</h1>
     {err && <p className="error">{err}</p>}
@@ -299,11 +326,26 @@ function RecruiterBoard() {
     {jobs.map(j => (
       <article key={j.id} className="job">
         <h2><Link className="job-link" to={`/jobs/${j.id}`}>{j.title}</Link></h2>
-        <p className="meta">{j.location}</p>
+        <p className="meta">{j.location} · ₹{j.salary?.toLocaleString('en-IN')} per year</p>
         <div className="row"><button className="btn small" onClick={() => setOpen(open === j.id ? null : (show(j.id), j.id))}>{open === j.id ? 'Hide applicants' : 'View applicants'}</button>
+          <button className="btn small ghost" onClick={() => editing === j.id ? setEditing(null) : startEdit(j)}>{editing === j.id ? 'Close edit' : 'Edit job'}</button>
           {confirmDel === j.id
             ? <><button className="btn small danger" onClick={() => del(j.id)}>Confirm delete</button><button className="btn small ghost" onClick={() => setConfirmDel(null)}>Cancel</button></>
             : <button className="btn small ghost" onClick={() => setConfirmDel(j.id)}>Delete job</button>}</div>
+        {editing === j.id && (
+          <form className="panel" style={{ marginTop: 12, marginBottom: 0 }} onSubmit={saveEdit}>
+            <div className="row">
+              <input placeholder="Job title" required value={editForm.title} onChange={e => setEditForm({ ...editForm, title: e.target.value })} />
+              <input placeholder="Location" required value={editForm.location} onChange={e => setEditForm({ ...editForm, location: e.target.value })} />
+              <input placeholder="Yearly salary (₹)" type="number" required value={editForm.salary} onChange={e => setEditForm({ ...editForm, salary: e.target.value })} />
+            </div>
+            <textarea placeholder="Description" required value={editForm.description} onChange={e => setEditForm({ ...editForm, description: e.target.value })} />
+            <div className="row">
+              <button className="btn small" disabled={savingEdit}>{savingEdit ? 'Saving…' : 'Save changes'}</button>
+              <button type="button" className="btn small ghost" onClick={() => setEditing(null)}>Cancel</button>
+            </div>
+          </form>
+        )}
         {open === j.id && (apps[j.id]?.length ? apps[j.id].map(a => (
           <div key={a.id} className="applicant">
             <div>

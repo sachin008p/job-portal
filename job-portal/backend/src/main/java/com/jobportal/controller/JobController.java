@@ -18,8 +18,15 @@ public class JobController {
 
   @GetMapping
   public Page<Job> list(@RequestParam(defaultValue="") String keyword, @RequestParam(defaultValue="") String location,
+                        @RequestParam(required=false) Integer minSalary,
+                        @RequestParam(defaultValue="newest") String sort,
                         @RequestParam(defaultValue="0") int page, @RequestParam(defaultValue="6") int size){
-    return jobs.search(keyword, location, PageRequest.of(page, size, Sort.by("createdAt").descending()));
+    Sort s = switch (sort) {
+      case "salary_desc" -> Sort.by("salary").descending().and(Sort.by("createdAt").descending());
+      case "salary_asc" -> Sort.by("salary").ascending().and(Sort.by("createdAt").descending());
+      default -> Sort.by("createdAt").descending();
+    };
+    return jobs.search(keyword, location, minSalary, PageRequest.of(page, size, s));
   }
   @GetMapping("/my") @PreAuthorize("hasRole('RECRUITER')")
   public List<Job> mine(Authentication a){ return jobs.findByRecruiterEmailOrderByCreatedAtDesc(a.getName()); }
