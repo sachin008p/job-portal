@@ -20,7 +20,7 @@ public class SecurityConfig {
       .sessionManagement(s->s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
       .exceptionHandling(e->e.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
       .authorizeHttpRequests(a->a
-        .requestMatchers("/api/auth/**","/swagger-ui/**","/v3/api-docs/**","/h2-console/**").permitAll()
+        .requestMatchers("/api/auth/login","/api/auth/register","/swagger-ui/**","/v3/api-docs/**","/h2-console/**").permitAll()
         .requestMatchers(HttpMethod.GET,"/api/jobs","/api/jobs/{id}").permitAll()
         .anyRequest().authenticated())
       .addFilterBefore(f, UsernamePasswordAuthenticationFilter.class);

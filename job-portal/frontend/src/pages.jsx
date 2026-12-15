@@ -222,6 +222,83 @@ export function JobDetail() {
   )
 }
 
+export function Profile() {
+  const { updateUser } = useAuth()
+  const [profile, setProfile] = useState(null)
+  const [name, setName] = useState('')
+  const [pw, setPw] = useState({ currentPassword: '', newPassword: '', confirm: '' })
+  const [msg, setMsg] = useState('')
+  const [err, setErr] = useState('')
+  const [busyName, setBusyName] = useState(false)
+  const [busyPw, setBusyPw] = useState(false)
+
+  useEffect(() => {
+    api.get('/auth/me')
+      .then(r => { setProfile(r.data); setName(r.data.name || '') })
+      .catch(x => setErr(errMsg(x)))
+  }, [])
+
+  useEffect(() => {
+    if (!msg) return
+    const t = setTimeout(() => setMsg(''), 4000)
+    return () => clearTimeout(t)
+  }, [msg])
+
+  const saveName = async e => {
+    e.preventDefault(); setErr(''); setMsg(''); setBusyName(true)
+    try {
+      const { data } = await api.put('/auth/me', { name })
+      setProfile(data)
+      updateUser({ name: data.name })
+      setMsg('Profile updated.')
+    } catch (x) { setErr(errMsg(x)) }
+    finally { setBusyName(false) }
+  }
+
+  const savePw = async e => {
+    e.preventDefault(); setErr(''); setMsg('')
+    if (pw.newPassword !== pw.confirm) { setErr('New passwords do not match.'); return }
+    setBusyPw(true)
+    try {
+      await api.patch('/auth/password', { currentPassword: pw.currentPassword, newPassword: pw.newPassword })
+      setPw({ currentPassword: '', newPassword: '', confirm: '' })
+      setMsg('Password updated.')
+    } catch (x) { setErr(errMsg(x)) }
+    finally { setBusyPw(false) }
+  }
+
+  if (!profile && !err) return <p className="empty">Loading profile…</p>
+
+  return (
+    <>
+      <h1>Profile & Account Settings</h1>
+      {msg && <div className="notice"><span>{msg}</span><button type="button" className="link" onClick={() => setMsg('')}>✕</button></div>}
+      {err && <p className="error">{err}</p>}
+      {profile && (
+        <>
+          <section className="panel">
+            <h2>Account details</h2>
+            <p className="meta">{profile.email} · <span className="tag">{profile.role}</span></p>
+            <form onSubmit={saveName}>
+              <label>Display name<input required value={name} onChange={e => setName(e.target.value)} /></label>
+              <button className="btn" disabled={busyName}>{busyName ? 'Saving…' : 'Update name'}</button>
+            </form>
+          </section>
+          <section className="panel">
+            <h2>Change password</h2>
+            <form onSubmit={savePw}>
+              <label>Current password<input type="password" required value={pw.currentPassword} onChange={e => setPw({ ...pw, currentPassword: e.target.value })} /></label>
+              <label>New password<input type="password" required minLength={6} value={pw.newPassword} onChange={e => setPw({ ...pw, newPassword: e.target.value })} /></label>
+              <label>Confirm new password<input type="password" required minLength={6} value={pw.confirm} onChange={e => setPw({ ...pw, confirm: e.target.value })} /></label>
+              <button className="btn ghost" disabled={busyPw}>{busyPw ? 'Updating…' : 'Change password'}</button>
+            </form>
+          </section>
+        </>
+      )}
+    </>
+  )
+}
+
 export function Dashboard() {
   const { user } = useAuth()
   return user.role === 'RECRUITER' ? <RecruiterBoard /> : <CandidateBoard />
