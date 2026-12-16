@@ -5,9 +5,9 @@ html{scroll-behavior:smooth}
 body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 "Segoe UI",system-ui,sans-serif}
 h1,h2,.brand{font-family:Georgia,"Times New Roman",serif;letter-spacing:-.01em}
 h1{font-size:2rem;margin:.5em 0}h2{font-size:1.25rem;margin:0 0 .2em}
-.top{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;padding:14px 5vw;border-bottom:1px solid var(--line);background:var(--card)}
+.top{position:sticky;top:0;z-index:20;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;padding:14px 5vw;border-bottom:1px solid var(--line);background:var(--card);backdrop-filter:blur(8px)}
 .brand{font-size:1.35rem;font-weight:700;color:var(--ink);text-decoration:none}
-nav{display:flex;gap:18px;align-items:center;flex-wrap:wrap}nav a{color:var(--ink);text-decoration:none;transition:color .2s ease}nav a:hover{color:var(--accent)}
+nav{display:flex;gap:18px;align-items:center;flex-wrap:wrap}nav a{color:var(--ink);text-decoration:none;padding:4px 2px;border-bottom:2px solid transparent;transition:color .2s ease,border-color .2s ease}nav a:hover{color:var(--accent)}nav a.active{color:var(--accent);border-bottom-color:var(--accent);font-weight:600}
 main{max-width:860px;margin:0 auto;padding:24px 5vw 60px}
 input,select,textarea{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);font:inherit;transition:border-color .2s ease,box-shadow .2s ease}
 :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
@@ -51,4 +51,9 @@ textarea{min-height:90px;margin:10px 0}label{display:block;margin:12px 0;font-we
 .empty{color:var(--muted)}
 .pager{display:flex;gap:16px;align-items:center;justify-content:center;margin-top:24px}
 @keyframes fadeSlideIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+.skeleton-card:hover{transform:none;box-shadow:none}
+.skeleton{border-radius:4px;background:linear-gradient(90deg,var(--line) 25%,var(--paper) 50%,var(--line) 75%);background-size:200% 100%;animation:shimmer 1.3s infinite linear;margin-bottom:10px}
+.skeleton.title{height:22px;width:52%}.skeleton.meta-line{height:14px;width:36%}.skeleton.text-line{height:16px;width:90%;margin-bottom:0}
+@keyframes shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
+.site-footer{text-align:center;color:var(--muted);font-size:.85rem;padding:20px 5vw 32px;border-top:1px solid var(--line)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}

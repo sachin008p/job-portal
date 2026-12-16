@@ -3,6 +3,40 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import api, { errMsg } from './api.js'
 import { useAuth } from './AuthContext.jsx'
 
+function Notice({ msg, onClear }) {
+  useEffect(() => {
+    if (!msg) return
+    const t = setTimeout(onClear, 4000)
+    return () => clearTimeout(t)
+  }, [msg, onClear])
+  if (!msg) return null
+  return <div className="notice"><span>{msg}</span><button type="button" className="link" onClick={onClear}>✕</button></div>
+}
+
+function JobSkeleton() {
+  return (
+    <div className="list">
+      {[1, 2, 3].map(n => (
+        <div key={n} className="job skeleton-card">
+          <div className="skeleton title" />
+          <div className="skeleton meta-line" />
+          <div className="skeleton text-line" />
+        </div>
+      ))}
+    </div>
+  )
+}
+
+export function NotFound() {
+  return (
+    <section className="panel narrow">
+      <h1>Page not found</h1>
+      <p className="empty">The page you are looking for does not exist or has been moved.</p>
+      <Link className="btn" to="/">Back to jobs</Link>
+    </section>
+  )
+}
+
 function useSavedJobs() {
   const [saved, setSaved] = useState(() => {
     try { return JSON.parse(localStorage.getItem('savedJobs') || '[]') } catch { return [] }
@@ -47,7 +81,9 @@ export function Jobs() {
   const [q, setQ] = useState({ keyword: '', location: '', minSalary: '', sort: 'newest' })
   const [page, setPage] = useState(0)
   const [data, setData] = useState({ content: [], totalPages: 0 })
-  const [loading, setLoading] = useState(false)
+  const [myApps, setMyApps] = useState({})
+  const [showPost, setShowPost] = useState(false)
+  const [loading, setLoading] = useState(true)
   const [onlySaved, setOnlySaved] = useState(false)
   const [msg, setMsg] = useState('')
 
@@ -71,15 +107,20 @@ export function Jobs() {
   }, [page, q.keyword, q.location, q.minSalary, q.sort])
 
   useEffect(() => {
-    if (!msg) return
-    const t = setTimeout(() => setMsg(''), 4000)
-    return () => clearTimeout(t)
-  }, [msg])
+    if (user?.role !== 'CANDIDATE') { setMyApps({}); return }
+    api.get('/applications/my')
+      .then(r => setMyApps(Object.fromEntries(r.data.map(a => [a.job.id, a.status]))))
+      .catch(() => {})
+  }, [user?.role])
 
   const apply = async (id, file) => {
     if (!file) return
     const fd = new FormData(); fd.append('resume', file)
-    try { await api.post(`/jobs/${id}/apply`, fd); setMsg('Application sent.') } catch (x) { setMsg(errMsg(x)) }
+    try {
+      await api.post(`/jobs/${id}/apply`, fd)
+      setMyApps(prev => ({ ...prev, [id]: 'APPLIED' }))
+      setMsg('Application sent.')
+    } catch (x) { setMsg(errMsg(x)) }
   }
 
   const clearFilters = () => { setQ({ keyword: '', location: '', minSalary: '', sort: 'newest' }); setOnlySaved(false); setPage(0) }
@@ -104,28 +145,40 @@ export function Jobs() {
           {onlySaved ? `★ Saved (${saved.length})` : `☆ Saved (${saved.length})`}
         </button>
         {hasFilters && <button type="button" className="link" onClick={clearFilters}>Clear filters</button>}
+        {user?.role === 'RECRUITER' && (
+          <button type="button" className="btn small" onClick={() => setShowPost(s => !s)}>
+            {showPost ? 'Close form' : '+ Post a job'}
+          </button>
+        )}
       </div>
       {loading && <span className="meta">Updating results…</span>}
     </div>
-    {user?.role === 'RECRUITER' && <PostJob onDone={() => load(0, q)} />}
-    {msg && <div className="notice"><span>{msg}</span><button type="button" className="link" onClick={() => setMsg('')}>✕</button></div>}
-    {!loading && visible.length === 0 && <p className="empty">No jobs match your search. Try a broader keyword.</p>}
-    <div className="list">
-      {visible.map(j => (
-        <article key={j.id} className="job">
-          <div className="job-head">
-            <h2><Link className="job-link" to={`/jobs/${j.id}`}>{j.title}</Link></h2>
-            <button type="button" className={`bookmark-btn ${isSaved(j.id) ? 'saved' : ''}`} onClick={() => toggle(j.id)}>
-              {isSaved(j.id) ? '★ Saved' : '☆ Save'}
-            </button>
-          </div>
-          <p className="meta">{j.location} · ₹{j.salary?.toLocaleString('en-IN')} per year · posted by {j.recruiter?.name}</p>
-          <p>{j.description}</p>
-          {user?.role === 'CANDIDATE' && (
-            <label className="btn small file">Apply with resume (PDF)
-              <input type="file" accept="application/pdf" hidden onChange={e => apply(j.id, e.target.files[0])} /></label>)}
-        </article>))}
-    </div>
+    {user?.role === 'RECRUITER' && showPost && <PostJob onDone={() => { setShowPost(false); load(0, q) }} />}
+    <Notice msg={msg} onClear={() => setMsg('')} />
+    {loading && data.content.length === 0 ? <JobSkeleton /> : (
+      <>
+        {!loading && visible.length === 0 && <p className="empty">No jobs match your search. Try a broader keyword.</p>}
+        <div className="list">
+          {visible.map(j => (
+            <article key={j.id} className="job">
+              <div className="job-head">
+                <h2><Link className="job-link" to={`/jobs/${j.id}`}>{j.title}</Link></h2>
+                <button type="button" className={`bookmark-btn ${isSaved(j.id) ? 'saved' : ''}`} onClick={() => toggle(j.id)}>
+                  {isSaved(j.id) ? '★ Saved' : '☆ Save'}
+                </button>
+              </div>
+              <p className="meta">{j.location} · ₹{j.salary?.toLocaleString('en-IN')} per year · posted by {j.recruiter?.name}</p>
+              <p>{j.description}</p>
+              {user?.role === 'CANDIDATE' && (
+                myApps[j.id]
+                  ? <span className={`tag ${myApps[j.id]}`}>Applied · {myApps[j.id]}</span>
+                  : <label className="btn small file">Apply with resume (PDF)
+                      <input type="file" accept="application/pdf" hidden onChange={e => apply(j.id, e.target.files[0])} /></label>
+              )}
+            </article>))}
+        </div>
+      </>
+    )}
     <div className="pager">
       <button className="btn ghost" disabled={page === 0} onClick={() => { setPage(page - 1); window.scrollTo({ top: 0, behavior: 'smooth' }) }}>Previous</button>
       <span>Page {page + 1} of {Math.max(data.totalPages, 1)}</span>
@@ -162,6 +215,7 @@ export function JobDetail() {
   const { user } = useAuth()
   const { toggle, isSaved } = useSavedJobs()
   const [job, setJob] = useState(null)
+  const [appliedStatus, setAppliedStatus] = useState(null)
   const [loading, setLoading] = useState(true)
   const [err, setErr] = useState('')
   const [msg, setMsg] = useState('')
@@ -175,15 +229,16 @@ export function JobDetail() {
   }, [id])
 
   useEffect(() => {
-    if (!msg) return
-    const t = setTimeout(() => setMsg(''), 4000)
-    return () => clearTimeout(t)
-  }, [msg])
+    if (user?.role !== 'CANDIDATE') { setAppliedStatus(null); return }
+    api.get('/applications/my')
+      .then(r => setAppliedStatus(r.data.find(a => String(a.job.id) === String(id))?.status || null))
+      .catch(() => {})
+  }, [id, user?.role])
 
   const apply = async file => {
     if (!file) return
     const fd = new FormData(); fd.append('resume', file)
-    try { await api.post(`/jobs/${id}/apply`, fd); setMsg('Application sent.') } catch (x) { setMsg(errMsg(x)) }
+    try { await api.post(`/jobs/${id}/apply`, fd); setAppliedStatus('APPLIED'); setMsg('Application sent.') } catch (x) { setMsg(errMsg(x)) }
   }
 
   const copyLink = async () => {
@@ -191,7 +246,7 @@ export function JobDetail() {
     catch { setMsg('Copy failed. You can copy the URL from your address bar.') }
   }
 
-  if (loading) return <p className="empty">Loading job details…</p>
+  if (loading) return <JobSkeleton />
   if (err) return <><Link className="back-link" to="/">← Back to all jobs</Link><p className="error">{err}</p></>
 
   return (
@@ -209,11 +264,14 @@ export function JobDetail() {
           {job.createdAt && ` · ${new Date(job.createdAt).toLocaleDateString('en-IN')}`}
         </p>
         <p className="job-desc">{job.description}</p>
-        {msg && <div className="notice"><span>{msg}</span><button type="button" className="link" onClick={() => setMsg('')}>✕</button></div>}
+        <Notice msg={msg} onClear={() => setMsg('')} />
         <div className="row">
           {user?.role === 'CANDIDATE' && (
-            <label className="btn file">Apply with resume (PDF)
-              <input type="file" accept="application/pdf" hidden onChange={e => apply(e.target.files[0])} /></label>)}
+            appliedStatus
+              ? <span className={`tag ${appliedStatus}`}>Applied · {appliedStatus}</span>
+              : <label className="btn file">Apply with resume (PDF)
+                  <input type="file" accept="application/pdf" hidden onChange={e => apply(e.target.files[0])} /></label>
+          )}
           {!user && <Link className="btn" to="/login">Log in to apply</Link>}
           <button type="button" className="btn ghost" onClick={copyLink}>Copy link</button>
         </div>
@@ -237,12 +295,6 @@ export function Profile() {
       .then(r => { setProfile(r.data); setName(r.data.name || '') })
       .catch(x => setErr(errMsg(x)))
   }, [])
-
-  useEffect(() => {
-    if (!msg) return
-    const t = setTimeout(() => setMsg(''), 4000)
-    return () => clearTimeout(t)
-  }, [msg])
 
   const saveName = async e => {
     e.preventDefault(); setErr(''); setMsg(''); setBusyName(true)
@@ -272,7 +324,7 @@ export function Profile() {
   return (
     <>
       <h1>Profile & Account Settings</h1>
-      {msg && <div className="notice"><span>{msg}</span><button type="button" className="link" onClick={() => setMsg('')}>✕</button></div>}
+      <Notice msg={msg} onClear={() => setMsg('')} />
       {err && <p className="error">{err}</p>}
       {profile && (
         <>
@@ -306,14 +358,32 @@ export function Dashboard() {
 
 function CandidateBoard() {
   const [apps, setApps] = useState([])
+  const [filter, setFilter] = useState('ALL')
   const [err, setErr] = useState('')
   useEffect(() => {
     api.get('/applications/my').then(r => setApps(r.data)).catch(x => setErr(errMsg(x)))
   }, [])
+  const statuses = ['ALL', 'APPLIED', 'SHORTLISTED', 'INTERVIEWING', 'HIRED', 'REJECTED']
+  const shown = filter === 'ALL' ? apps : apps.filter(a => a.status === filter)
   return (<><h1>My applications</h1>
     {err && <p className="error">{err}</p>}
+    {apps.length > 0 && (
+      <div className="filter-bar">
+        <div className="row">
+          {statuses.map(s => {
+            const count = s === 'ALL' ? apps.length : apps.filter(a => a.status === s).length
+            if (s !== 'ALL' && count === 0) return null
+            return (
+              <button key={s} type="button" className={`bookmark-btn ${filter === s ? 'saved' : ''}`} onClick={() => setFilter(s)}>
+                {s === 'ALL' ? `All (${count})` : `${s} (${count})`}
+              </button>
+            )
+          })}
+        </div>
+      </div>
+    )}
     {!err && apps.length === 0 && <p className="empty">You have not applied to any job yet. Browse jobs and apply with your resume.</p>}
-    {apps.map(a => <article key={a.id} className="job">
+    {shown.map(a => <article key={a.id} className="job">
       <h2><Link className="job-link" to={`/jobs/${a.job.id}`}>{a.job.title}</Link></h2>
       <p className="meta">{a.job.location} · applied {new Date(a.appliedAt).toLocaleDateString('en-IN')}</p>
       <span className={`tag ${a.status}`}>{a.status}</span>

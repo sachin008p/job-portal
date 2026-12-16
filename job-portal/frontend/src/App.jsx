@@ -1,17 +1,17 @@
-import { Routes, Route, Link, Navigate } from 'react-router-dom'
+import { Routes, Route, Link, NavLink, Navigate } from 'react-router-dom'
 import { useAuth } from './AuthContext.jsx'
-import { Jobs, JobDetail, AuthForm, Dashboard, Profile } from './pages.jsx'
+import { Jobs, JobDetail, AuthForm, Dashboard, Profile, NotFound } from './pages.jsx'
 export default function App() {
   const { user, logout } = useAuth()
   return (<>
     <header className="top">
       <Link to="/" className="brand">Smart Job Portal</Link>
       <nav>
-        <Link to="/">Jobs</Link>
-        {user && <Link to="/dashboard">{user.role === 'RECRUITER' ? 'My postings' : 'My applications'}</Link>}
-        {user && <Link to="/profile">Profile</Link>}
+        <NavLink to="/" end>Jobs</NavLink>
+        {user && <NavLink to="/dashboard">{user.role === 'RECRUITER' ? 'My postings' : 'My applications'}</NavLink>}
+        {user && <NavLink to="/profile">Profile</NavLink>}
         {user ? <button className="link" onClick={logout}>Log out ({user.name})</button>
-              : <><Link to="/login">Log in</Link><Link to="/register" className="btn small">Create account</Link></>}
+              : <><NavLink to="/login">Log in</NavLink><Link to="/register" className="btn small">Create account</Link></>}
       </nav>
     </header>
     <main>
@@ -22,7 +22,9 @@ export default function App() {
         <Route path="/register" element={<AuthForm mode="register" />} />
         <Route path="/dashboard" element={user ? <Dashboard /> : <Navigate to="/login" />} />
         <Route path="/profile" element={user ? <Profile /> : <Navigate to="/login" />} />
+        <Route path="*" element={<NotFound />} />
       </Routes>
     </main>
+    <footer className="site-footer">Smart Job Portal · Built with Spring Boot & React</footer>
   </>)
 }
