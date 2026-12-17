@@ -1,6 +1,23 @@
+import { useEffect, useState } from 'react'
 import { Routes, Route, Link, NavLink, Navigate } from 'react-router-dom'
 import { useAuth } from './AuthContext.jsx'
 import { Jobs, JobDetail, AuthForm, Dashboard, Profile, NotFound } from './pages.jsx'
+
+function ScrollTopButton() {
+  const [show, setShow] = useState(false)
+  useEffect(() => {
+    const onScroll = () => setShow(window.scrollY > 260)
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [])
+  if (!show) return null
+  return (
+    <button type="button" className="btn small scroll-top" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>
+      ↑ Top
+    </button>
+  )
+}
+
 export default function App() {
   const { user, logout } = useAuth()
   return (<>
@@ -26,5 +43,6 @@ export default function App() {
       </Routes>
     </main>
     <footer className="site-footer">Smart Job Portal · Built with Spring Boot & React</footer>
+    <ScrollTopButton />
   </>)
 }

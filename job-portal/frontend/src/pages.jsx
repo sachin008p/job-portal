@@ -27,6 +27,61 @@ function JobSkeleton() {
   )
 }
 
+function JobPreviewModal({ job, onClose, isSaved, onToggleSave, user, appliedStatus, onApply }) {
+  useEffect(() => {
+    if (!job) return
+    const onKey = e => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [job, onClose])
+  if (!job) return null
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <article className="modal-card" onClick={e => e.stopPropagation()}>
+        <div className="job-head">
+          <h2>{job.title}</h2>
+          <button type="button" className="link" onClick={onClose}>✕ Close</button>
+        </div>
+        <p className="meta">
+          {job.location} · ₹{job.salary?.toLocaleString('en-IN')} per year · posted by {job.recruiter?.name}
+          {job.createdAt && ` · ${new Date(job.createdAt).toLocaleDateString('en-IN')}`}
+        </p>
+        <p className="job-desc">{job.description}</p>
+        <div className="row">
+          {user?.role === 'CANDIDATE' && (
+            appliedStatus
+              ? <span className={`tag ${appliedStatus}`}>Applied · {appliedStatus}</span>
+              : <label className="btn small file">Apply with resume (PDF)
+                  <input type="file" accept="application/pdf" hidden onChange={e => onApply(job.id, e.target.files[0])} /></label>
+          )}
+          <button type="button" className={`bookmark-btn ${isSaved(job.id) ? 'saved' : ''}`} onClick={() => onToggleSave(job.id)}>
+            {isSaved(job.id) ? '★ Saved' : '☆ Save'}
+          </button>
+          <Link className="btn small ghost" to={`/jobs/${job.id}`} onClick={onClose}>Open full page</Link>
+        </div>
+      </article>
+    </div>
+  )
+}
+
+function ApplicationProgress({ status }) {
+  const stages = ['APPLIED', 'SHORTLISTED', 'INTERVIEWING', 'HIRED']
+  const idx = stages.indexOf(status)
+  const pct = status === 'REJECTED' ? 100 : ((Math.max(idx, 0) + 1) / stages.length) * 100
+  return (
+    <div className="progress-wrap">
+      <div className="progress-track">
+        <div className={`progress-fill ${status}`} style={{ width: `${pct}%` }} />
+      </div>
+      {status !== 'REJECTED' && (
+        <div className="progress-steps">
+          {stages.map((s, i) => <span key={s} className={i <= idx ? 'done' : ''}>{s}</span>)}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function NotFound() {
   return (
     <section className="panel narrow">
@@ -85,6 +140,7 @@ export function Jobs() {
   const [showPost, setShowPost] = useState(false)
   const [loading, setLoading] = useState(true)
   const [onlySaved, setOnlySaved] = useState(false)
+  const [previewJob, setPreviewJob] = useState(null)
   const [msg, setMsg] = useState('')
 
   const buildParams = (p, query) => {
@@ -159,8 +215,8 @@ export function Jobs() {
       <>
         {!loading && visible.length === 0 && <p className="empty">No jobs match your search. Try a broader keyword.</p>}
         <div className="list">
-          {visible.map(j => (
-            <article key={j.id} className="job">
+          {visible.map((j, idx) => (
+            <article key={j.id} className="job" style={{ '--i': idx }}>
               <div className="job-head">
                 <h2><Link className="job-link" to={`/jobs/${j.id}`}>{j.title}</Link></h2>
                 <button type="button" className={`bookmark-btn ${isSaved(j.id) ? 'saved' : ''}`} onClick={() => toggle(j.id)}>
@@ -169,14 +225,26 @@ export function Jobs() {
               </div>
               <p className="meta">{j.location} · ₹{j.salary?.toLocaleString('en-IN')} per year · posted by {j.recruiter?.name}</p>
               <p>{j.description}</p>
-              {user?.role === 'CANDIDATE' && (
-                myApps[j.id]
-                  ? <span className={`tag ${myApps[j.id]}`}>Applied · {myApps[j.id]}</span>
-                  : <label className="btn small file">Apply with resume (PDF)
-                      <input type="file" accept="application/pdf" hidden onChange={e => apply(j.id, e.target.files[0])} /></label>
-              )}
+              <div className="row">
+                <button type="button" className="btn small ghost" onClick={() => setPreviewJob(j)}>Quick view</button>
+                {user?.role === 'CANDIDATE' && (
+                  myApps[j.id]
+                    ? <span className={`tag ${myApps[j.id]}`}>Applied · {myApps[j.id]}</span>
+                    : <label className="btn small">Apply with resume (PDF)
+                        <input type="file" accept="application/pdf" hidden onChange={e => apply(j.id, e.target.files[0])} /></label>
+                )}
+              </div>
             </article>))}
         </div>
+        <JobPreviewModal
+          job={previewJob}
+          onClose={() => setPreviewJob(null)}
+          isSaved={isSaved}
+          onToggleSave={toggle}
+          user={user}
+          appliedStatus={previewJob ? myApps[previewJob.id] : null}
+          onApply={apply}
+        />
       </>
     )}
     <div className="pager">
@@ -383,11 +451,12 @@ function CandidateBoard() {
       </div>
     )}
     {!err && apps.length === 0 && <p className="empty">You have not applied to any job yet. Browse jobs and apply with your resume.</p>}
-    {shown.map(a => <article key={a.id} className="job">
+    {shown.map((a, idx) => <article key={a.id} className="job" style={{ '--i': idx }}>
       <h2><Link className="job-link" to={`/jobs/${a.job.id}`}>{a.job.title}</Link></h2>
       <p className="meta">{a.job.location} · applied {new Date(a.appliedAt).toLocaleDateString('en-IN')}</p>
       <span className={`tag ${a.status}`}>{a.status}</span>
-      {a.notes && <p className="meta">Recruiter note: {a.notes}</p>}
+      <ApplicationProgress status={a.status} />
+      {a.notes && <p className="meta" style={{ marginTop: 8 }}>Recruiter note: {a.notes}</p>}
     </article>)}</>)
 }
 
@@ -397,6 +466,7 @@ function RecruiterBoard() {
   const [apps, setApps] = useState({})
   const [notes, setNotes] = useState({})
   const [open, setOpen] = useState(null)
+  const [appSearch, setAppSearch] = useState('')
   const [editing, setEditing] = useState(null)
   const [editForm, setEditForm] = useState({ title: '', location: '', salary: '', description: '' })
   const [savingEdit, setSavingEdit] = useState(false)
@@ -459,7 +529,7 @@ function RecruiterBoard() {
 
   return (<><h1>My postings</h1>
     {err && <p className="error">{err}</p>}
-    {stats && (
+    {stats && (<>
       <div className="stats-grid">
         <div className="stat-card"><span className="stat-num">{stats.totalJobs}</span><span className="stat-label">Postings</span></div>
         <div className="stat-card"><span className="stat-num">{stats.totalApplications}</span><span className="stat-label">Applicants</span></div>
@@ -468,10 +538,18 @@ function RecruiterBoard() {
         <div className="stat-card"><span className="stat-num">{stats.byStatus?.HIRED ?? 0}</span><span className="stat-label">Hired</span></div>
         <div className="stat-card"><span className="stat-num">{stats.byStatus?.REJECTED ?? 0}</span><span className="stat-label">Rejected</span></div>
       </div>
-    )}
+      {stats.totalApplications > 0 && (
+        <div className="pipeline-bar" title="Applicant pipeline breakdown">
+          {['APPLIED', 'SHORTLISTED', 'INTERVIEWING', 'HIRED', 'REJECTED'].map(s => {
+            const pct = ((stats.byStatus?.[s] ?? 0) / stats.totalApplications) * 100
+            return pct > 0 ? <div key={s} className={`pipeline-seg ${s}`} style={{ width: `${pct}%` }} title={`${s}: ${stats.byStatus[s]}`} /> : null
+          })}
+        </div>
+      )}
+    </>)}
     {!err && jobs.length === 0 && <p className="empty">You have not posted a job yet. Use the form on the Jobs page.</p>}
-    {jobs.map(j => (
-      <article key={j.id} className="job">
+    {jobs.map((j, idx) => (
+      <article key={j.id} className="job" style={{ '--i': idx }}>
         <h2><Link className="job-link" to={`/jobs/${j.id}`}>{j.title}</Link></h2>
         <p className="meta">{j.location} · ₹{j.salary?.toLocaleString('en-IN')} per year</p>
         <div className="row"><button className="btn small" onClick={() => setOpen(open === j.id ? null : (show(j.id), j.id))}>{open === j.id ? 'Hide applicants' : 'View applicants'}</button>
@@ -493,7 +571,9 @@ function RecruiterBoard() {
             </div>
           </form>
         )}
-        {open === j.id && (apps[j.id]?.length ? apps[j.id].map(a => (
+        {open === j.id && (apps[j.id]?.length ? <>
+          <input style={{ marginTop: 12 }} placeholder="Filter applicants by name or email…" value={appSearch} onChange={e => setAppSearch(e.target.value)} />
+          {apps[j.id].filter(a => !appSearch || `${a.candidate.name} ${a.candidate.email}`.toLowerCase().includes(appSearch.toLowerCase())).map(a => (
           <div key={a.id} className="applicant">
             <div>
               <strong>{a.candidate.name}</strong> <span className="meta">{a.candidate.email}</span>
@@ -510,7 +590,8 @@ function RecruiterBoard() {
               <input placeholder="Add recruiter notes…" value={notes[a.id] ?? ''} onChange={e => setNotes(n => ({ ...n, [a.id]: e.target.value }))} />
               <button className="btn small ghost" onClick={() => updateApp(a.id, j.id, { notes: notes[a.id] ?? '' })}>Save note</button>
             </div>
-          </div>))
+          </div>))}
+        </>
           : <p className="empty">No applicants yet.</p>)}
       </article>))}</>)
 }
