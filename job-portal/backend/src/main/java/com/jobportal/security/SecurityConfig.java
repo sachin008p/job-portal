@@ -1,4 +1,5 @@
 package com.jobportal.security;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.*;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
@@ -26,9 +27,9 @@ public class SecurityConfig {
       .addFilterBefore(f, UsernamePasswordAuthenticationFilter.class);
     return http.build();
   }
-  @Bean CorsConfigurationSource cors(){
+  @Bean CorsConfigurationSource cors(@Value("${app.cors-origins}") String origins){
     var c = new CorsConfiguration();
-    c.setAllowedOrigins(List.of("http://localhost:5173")); c.setAllowedMethods(List.of("*")); c.setAllowedHeaders(List.of("*"));
+    c.setAllowedOrigins(List.of(origins.split(","))); c.setAllowedMethods(List.of("*")); c.setAllowedHeaders(List.of("*"));
     var s = new UrlBasedCorsConfigurationSource(); s.registerCorsConfiguration("/**", c); return s;
   }
 }

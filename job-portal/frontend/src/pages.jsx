@@ -27,6 +27,20 @@ function JobSkeleton() {
   )
 }
 
+const WORK_MODES = ['ONSITE', 'REMOTE', 'HYBRID']
+const JOB_TYPES = ['FULL_TIME', 'PART_TIME', 'CONTRACT', 'INTERNSHIP']
+const fmtEnum = v => (v || '').replace('_', ' ')
+
+function JobBadges({ job }) {
+  return (
+    <div className="badges">
+      {job.companyName && <span className="pill company">{job.companyName}</span>}
+      {job.workMode && <span className="pill">{fmtEnum(job.workMode)}</span>}
+      {job.jobType && <span className="pill">{fmtEnum(job.jobType)}</span>}
+    </div>
+  )
+}
+
 function JobPreviewModal({ job, onClose, isSaved, onToggleSave, user, appliedStatus, onApply }) {
   useEffect(() => {
     if (!job) return
@@ -46,6 +60,7 @@ function JobPreviewModal({ job, onClose, isSaved, onToggleSave, user, appliedSta
           {job.location} · ₹{job.salary?.toLocaleString('en-IN')} per year · posted by {job.recruiter?.name}
           {job.createdAt && ` · ${new Date(job.createdAt).toLocaleDateString('en-IN')}`}
         </p>
+        <JobBadges job={job} />
         <p className="job-desc">{job.description}</p>
         <div className="row">
           {user?.role === 'CANDIDATE' && (
@@ -133,7 +148,7 @@ export function AuthForm({ mode }) {
 export function Jobs() {
   const { user } = useAuth()
   const { saved, toggle, isSaved } = useSavedJobs()
-  const [q, setQ] = useState({ keyword: '', location: '', minSalary: '', sort: 'newest' })
+  const [q, setQ] = useState({ keyword: '', location: '', minSalary: '', workMode: '', jobType: '', sort: 'newest' })
   const [page, setPage] = useState(0)
   const [data, setData] = useState({ content: [], totalPages: 0 })
   const [myApps, setMyApps] = useState({})
@@ -146,6 +161,8 @@ export function Jobs() {
   const buildParams = (p, query) => {
     const params = { keyword: query.keyword, location: query.location, sort: query.sort, page: p }
     if (query.minSalary !== '') params.minSalary = Number(query.minSalary)
+    if (query.workMode) params.workMode = query.workMode
+    if (query.jobType) params.jobType = query.jobType
     return params
   }
 
@@ -160,7 +177,7 @@ export function Jobs() {
   useEffect(() => {
     const t = setTimeout(() => load(page, q), 250)
     return () => clearTimeout(t)
-  }, [page, q.keyword, q.location, q.minSalary, q.sort])
+  }, [page, q.keyword, q.location, q.minSalary, q.workMode, q.jobType, q.sort])
 
   useEffect(() => {
     if (user?.role !== 'CANDIDATE') { setMyApps({}); return }
@@ -179,15 +196,23 @@ export function Jobs() {
     } catch (x) { setMsg(errMsg(x)) }
   }
 
-  const clearFilters = () => { setQ({ keyword: '', location: '', minSalary: '', sort: 'newest' }); setOnlySaved(false); setPage(0) }
+  const clearFilters = () => { setQ({ keyword: '', location: '', minSalary: '', workMode: '', jobType: '', sort: 'newest' }); setOnlySaved(false); setPage(0) }
   const visible = onlySaved ? data.content.filter(j => isSaved(j.id)) : data.content
-  const hasFilters = Boolean(q.keyword || q.location || q.minSalary || q.sort !== 'newest' || onlySaved)
+  const hasFilters = Boolean(q.keyword || q.location || q.minSalary || q.workMode || q.jobType || q.sort !== 'newest' || onlySaved)
 
   return (<>
     <form className="search search-wide" onSubmit={e => { e.preventDefault(); setPage(0); load(0, q) }}>
-      <input placeholder="Job title or keyword" value={q.keyword} onChange={e => { setPage(0); setQ({ ...q, keyword: e.target.value }) }} />
+      <input placeholder="Title, company, or keyword" value={q.keyword} onChange={e => { setPage(0); setQ({ ...q, keyword: e.target.value }) }} />
       <input placeholder="Location" value={q.location} onChange={e => { setPage(0); setQ({ ...q, location: e.target.value }) }} />
       <input type="number" min="0" placeholder="Min salary (₹)" value={q.minSalary} onChange={e => { setPage(0); setQ({ ...q, minSalary: e.target.value }) }} />
+      <select value={q.workMode} onChange={e => { setPage(0); setQ({ ...q, workMode: e.target.value }) }}>
+        <option value="">All modes</option>
+        {WORK_MODES.map(m => <option key={m} value={m}>{fmtEnum(m)}</option>)}
+      </select>
+      <select value={q.jobType} onChange={e => { setPage(0); setQ({ ...q, jobType: e.target.value }) }}>
+        <option value="">All types</option>
+        {JOB_TYPES.map(t => <option key={t} value={t}>{fmtEnum(t)}</option>)}
+      </select>
       <select value={q.sort} onChange={e => { setPage(0); setQ({ ...q, sort: e.target.value }) }}>
         <option value="newest">Newest first</option>
         <option value="salary_desc">Highest salary</option>
@@ -224,6 +249,7 @@ export function Jobs() {
                 </button>
               </div>
               <p className="meta">{j.location} · ₹{j.salary?.toLocaleString('en-IN')} per year · posted by {j.recruiter?.name}</p>
+              <JobBadges job={j} />
               <p>{j.description}</p>
               <div className="row">
                 <button type="button" className="btn small ghost" onClick={() => setPreviewJob(j)}>Quick view</button>
@@ -256,22 +282,28 @@ export function Jobs() {
 }
 
 function PostJob({ onDone }) {
-  const [f, setF] = useState({ title: '', description: '', location: '', salary: '' })
+  const empty = { title: '', companyName: '', description: '', location: '', salary: '', workMode: 'ONSITE', jobType: 'FULL_TIME' }
+  const [f, setF] = useState(empty)
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
   const set = k => e => setF({ ...f, [k]: e.target.value })
   const submit = async e => {
     e.preventDefault(); setErr(''); setBusy(true)
-    try { await api.post('/jobs', { ...f, salary: Number(f.salary) }); setF({ title: '', description: '', location: '', salary: '' }); onDone() }
+    try { await api.post('/jobs', { ...f, salary: Number(f.salary) }); setF(empty); onDone() }
     catch (x) { setErr(errMsg(x)) }
     finally { setBusy(false) }
   }
   return (
     <form className="panel" onSubmit={submit}>
       <h2>Post a job</h2>
-      <div className="row"><input placeholder="Job title" required value={f.title} onChange={set('title')} />
+      <div className="row">
+        <input placeholder="Job title" required value={f.title} onChange={set('title')} />
+        <input placeholder="Company name" value={f.companyName} onChange={set('companyName')} />
         <input placeholder="Location" required value={f.location} onChange={set('location')} />
-        <input placeholder="Yearly salary (₹)" type="number" required value={f.salary} onChange={set('salary')} /></div>
+        <input placeholder="Yearly salary (₹)" type="number" required value={f.salary} onChange={set('salary')} />
+        <select value={f.workMode} onChange={set('workMode')}>{WORK_MODES.map(m => <option key={m} value={m}>{fmtEnum(m)}</option>)}</select>
+        <select value={f.jobType} onChange={set('jobType')}>{JOB_TYPES.map(t => <option key={t} value={t}>{fmtEnum(t)}</option>)}</select>
+      </div>
       <textarea placeholder="What will this person do?" required value={f.description} onChange={set('description')} />
       {err && <p className="error">{err}</p>}
       <button className="btn" disabled={busy}>{busy ? 'Publishing…' : 'Publish job'}</button>
@@ -331,6 +363,7 @@ export function JobDetail() {
           {job.location} · ₹{job.salary?.toLocaleString('en-IN')} per year · posted by {job.recruiter?.name}
           {job.createdAt && ` · ${new Date(job.createdAt).toLocaleDateString('en-IN')}`}
         </p>
+        <JobBadges job={job} />
         <p className="job-desc">{job.description}</p>
         <Notice msg={msg} onClear={() => setMsg('')} />
         <div className="row">
@@ -468,7 +501,7 @@ function RecruiterBoard() {
   const [open, setOpen] = useState(null)
   const [appSearch, setAppSearch] = useState('')
   const [editing, setEditing] = useState(null)
-  const [editForm, setEditForm] = useState({ title: '', location: '', salary: '', description: '' })
+  const [editForm, setEditForm] = useState({ title: '', companyName: '', location: '', salary: '', workMode: 'ONSITE', jobType: 'FULL_TIME', description: '' })
   const [savingEdit, setSavingEdit] = useState(false)
   const [confirmDel, setConfirmDel] = useState(null)
   const [err, setErr] = useState('')
@@ -516,7 +549,7 @@ function RecruiterBoard() {
   }
   const startEdit = j => {
     setEditing(j.id)
-    setEditForm({ title: j.title, location: j.location, salary: j.salary ?? '', description: j.description })
+    setEditForm({ title: j.title, companyName: j.companyName || '', location: j.location, salary: j.salary ?? '', workMode: j.workMode || 'ONSITE', jobType: j.jobType || 'FULL_TIME', description: j.description })
   }
   const saveEdit = async e => {
     e.preventDefault(); setErr(''); setSavingEdit(true)
@@ -552,6 +585,7 @@ function RecruiterBoard() {
       <article key={j.id} className="job" style={{ '--i': idx }}>
         <h2><Link className="job-link" to={`/jobs/${j.id}`}>{j.title}</Link></h2>
         <p className="meta">{j.location} · ₹{j.salary?.toLocaleString('en-IN')} per year</p>
+        <JobBadges job={j} />
         <div className="row"><button className="btn small" onClick={() => setOpen(open === j.id ? null : (show(j.id), j.id))}>{open === j.id ? 'Hide applicants' : 'View applicants'}</button>
           <button className="btn small ghost" onClick={() => editing === j.id ? setEditing(null) : startEdit(j)}>{editing === j.id ? 'Close edit' : 'Edit job'}</button>
           {confirmDel === j.id
@@ -561,8 +595,11 @@ function RecruiterBoard() {
           <form className="panel" style={{ marginTop: 12, marginBottom: 0 }} onSubmit={saveEdit}>
             <div className="row">
               <input placeholder="Job title" required value={editForm.title} onChange={e => setEditForm({ ...editForm, title: e.target.value })} />
+              <input placeholder="Company name" value={editForm.companyName} onChange={e => setEditForm({ ...editForm, companyName: e.target.value })} />
               <input placeholder="Location" required value={editForm.location} onChange={e => setEditForm({ ...editForm, location: e.target.value })} />
               <input placeholder="Yearly salary (₹)" type="number" required value={editForm.salary} onChange={e => setEditForm({ ...editForm, salary: e.target.value })} />
+              <select value={editForm.workMode} onChange={e => setEditForm({ ...editForm, workMode: e.target.value })}>{WORK_MODES.map(m => <option key={m} value={m}>{fmtEnum(m)}</option>)}</select>
+              <select value={editForm.jobType} onChange={e => setEditForm({ ...editForm, jobType: e.target.value })}>{JOB_TYPES.map(t => <option key={t} value={t}>{fmtEnum(t)}</option>)}</select>
             </div>
             <textarea placeholder="Description" required value={editForm.description} onChange={e => setEditForm({ ...editForm, description: e.target.value })} />
             <div className="row">

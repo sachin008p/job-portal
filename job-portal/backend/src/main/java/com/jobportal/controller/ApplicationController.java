@@ -23,7 +23,9 @@ public class ApplicationController {
     var me = users.findByEmail(a.getName()).orElseThrow();
     if (apps.existsByJobIdAndCandidateId(id, me.getId())) return ResponseEntity.status(409).body(Map.of("error","You already applied to this job"));
     String name = file.getOriginalFilename();
-    if (name == null || !name.toLowerCase().endsWith(".pdf")) return ResponseEntity.badRequest().body(Map.of("error","Resume must be a PDF"));
+    if (file.isEmpty() || name == null || !name.toLowerCase().endsWith(".pdf")) return ResponseEntity.badRequest().body(Map.of("error","Resume must be a non-empty PDF"));
+    byte[] head = file.getInputStream().readNBytes(4);
+    if (head.length < 4 || head[0] != '%' || head[1] != 'P' || head[2] != 'D' || head[3] != 'F') return ResponseEntity.badRequest().body(Map.of("error","Invalid PDF file"));
     Files.createDirectories(Paths.get(uploadDir));
     Path dest = Paths.get(uploadDir, UUID.randomUUID() + ".pdf");
     file.transferTo(dest.toAbsolutePath());

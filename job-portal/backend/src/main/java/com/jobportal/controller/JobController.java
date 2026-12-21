@@ -12,13 +12,15 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 @RestController @RequestMapping("/api/jobs")
 public class JobController {
-  record JobReq(@NotBlank String title, @NotBlank String description, @NotBlank String location, @Positive Integer salary) {}
+  record JobReq(@NotBlank String title, String companyName, @NotBlank String description, @NotBlank String location, @Positive Integer salary, Job.WorkMode workMode, Job.JobType jobType) {}
   private final JobRepository jobs; private final UserRepository users; private final ApplicationRepository apps;
   public JobController(JobRepository j, UserRepository u, ApplicationRepository a){ jobs=j; users=u; apps=a; }
 
   @GetMapping
   public Page<Job> list(@RequestParam(defaultValue="") String keyword, @RequestParam(defaultValue="") String location,
                         @RequestParam(required=false) Integer minSalary,
+                        @RequestParam(required=false) Job.WorkMode workMode,
+                        @RequestParam(required=false) Job.JobType jobType,
                         @RequestParam(defaultValue="newest") String sort,
                         @RequestParam(defaultValue="0") int page, @RequestParam(defaultValue="6") int size){
     Sort s = switch (sort) {
@@ -26,7 +28,7 @@ public class JobController {
       case "salary_asc" -> Sort.by("salary").ascending().and(Sort.by("createdAt").descending());
       default -> Sort.by("createdAt").descending();
     };
-    return jobs.search(keyword, location, minSalary, PageRequest.of(page, size, s));
+    return jobs.search(keyword, location, minSalary, workMode, jobType, PageRequest.of(page, size, s));
   }
   @GetMapping("/my") @PreAuthorize("hasRole('RECRUITER')")
   public List<Job> mine(Authentication a){ return jobs.findByRecruiterEmailOrderByCreatedAtDesc(a.getName()); }
@@ -53,5 +55,13 @@ public class JobController {
     apps.deleteByJobId(id);
     jobs.delete(j); return ResponseEntity.noContent().build();
   }
-  private void fill(Job j, JobReq r){ j.setTitle(r.title()); j.setDescription(r.description()); j.setLocation(r.location()); j.setSalary(r.salary()); }
+  private void fill(Job j, JobReq r){
+    j.setTitle(r.title());
+    j.setCompanyName(r.companyName() == null ? null : r.companyName().trim());
+    j.setDescription(r.description());
+    j.setLocation(r.location());
+    j.setSalary(r.salary());
+    j.setWorkMode(r.workMode() != null ? r.workMode() : Job.WorkMode.ONSITE);
+    j.setJobType(r.jobType() != null ? r.jobType() : Job.JobType.FULL_TIME);
+  }
 }
