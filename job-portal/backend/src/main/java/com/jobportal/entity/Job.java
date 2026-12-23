@@ -15,6 +15,7 @@ public class Job {
   private Integer salary;
   @Enumerated(EnumType.STRING) private WorkMode workMode = WorkMode.ONSITE;
   @Enumerated(EnumType.STRING) private JobType jobType = JobType.FULL_TIME;
-  @ManyToOne @JsonIgnoreProperties({"email"}) private User recruiter;
+  @Column(length=500) private String skills;
+  @ManyToOne @JsonIgnoreProperties({"email","skills"}) private User recruiter;
   private LocalDateTime createdAt = LocalDateTime.now();
 }

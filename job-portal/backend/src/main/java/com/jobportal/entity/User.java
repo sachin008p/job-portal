@@ -10,4 +10,5 @@ public class User {
   @Column(unique=true) private String email;
   @JsonIgnore private String password;
   @Enumerated(EnumType.STRING) private Role role;
+  @Column(length=500) private String skills;
 }

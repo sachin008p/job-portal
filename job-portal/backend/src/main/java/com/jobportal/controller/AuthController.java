@@ -13,7 +13,7 @@ import java.util.Map;
 public class AuthController {
   record RegisterReq(@NotBlank String name, @NotBlank @Email String email, @Size(min=6) String password, @NotNull User.Role role) {}
   record LoginReq(@NotBlank String email, @NotBlank String password) {}
-  record ProfileReq(@NotBlank String name) {}
+  record ProfileReq(@NotBlank String name, String skills) {}
   record PasswordReq(@NotBlank String currentPassword, @NotBlank @Size(min=6) String newPassword) {}
   private final UserRepository users; private final PasswordEncoder enc; private final JwtUtil jwt;
   public AuthController(UserRepository u, PasswordEncoder e, JwtUtil j){ users=u; enc=e; jwt=j; }
@@ -40,6 +40,7 @@ public class AuthController {
   public ResponseEntity<?> updateProfile(@Valid @RequestBody ProfileReq r, Authentication a){
     var u = users.findByEmail(a.getName()).orElseThrow();
     u.setName(r.name().trim());
+    if (r.skills() != null) u.setSkills(r.skills().trim());
     users.save(u);
     return ResponseEntity.ok(u);
   }
@@ -52,6 +53,6 @@ public class AuthController {
     return ResponseEntity.ok(Map.of("message","Password updated"));
   }
   private Map<String,Object> response(User u){
-    return Map.of("token", jwt.generate(u.getEmail(), u.getRole().name()), "name", u.getName(), "role", u.getRole());
+    return Map.of("token", jwt.generate(u.getEmail(), u.getRole().name()), "name", u.getName(), "role", u.getRole(), "skills", u.getSkills() == null ? "" : u.getSkills());
   }
 }

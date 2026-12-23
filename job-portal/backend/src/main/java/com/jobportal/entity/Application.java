@@ -11,6 +11,8 @@ public class Application {
   @ManyToOne private User candidate;
   @JsonIgnore private String resumePath;
   @Column(length=1000) private String notes;
+  private String interviewAt;
+  private String interviewLink;
   @Enumerated(EnumType.STRING) private Status status = Status.APPLIED;
   private LocalDateTime appliedAt = LocalDateTime.now();
 }

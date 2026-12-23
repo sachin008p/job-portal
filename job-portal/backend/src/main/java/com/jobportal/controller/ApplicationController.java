@@ -56,6 +56,14 @@ public class ApplicationController {
       String notes = body.get("notes");
       ap.setNotes(notes == null ? null : notes.trim());
     }
+    if (body.containsKey("interviewAt")) {
+      String at = body.get("interviewAt");
+      ap.setInterviewAt(at == null || at.isBlank() ? null : at.trim());
+    }
+    if (body.containsKey("interviewLink")) {
+      String link = body.get("interviewLink");
+      ap.setInterviewLink(link == null || link.isBlank() ? null : link.trim());
+    }
     return ResponseEntity.ok(apps.save(ap));
   }
   @GetMapping("/applications/{id}/resume") @PreAuthorize("hasAnyRole('RECRUITER','CANDIDATE')")

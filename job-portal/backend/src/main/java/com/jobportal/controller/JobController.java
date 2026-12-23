@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 @RestController @RequestMapping("/api/jobs")
 public class JobController {
-  record JobReq(@NotBlank String title, String companyName, @NotBlank String description, @NotBlank String location, @Positive Integer salary, Job.WorkMode workMode, Job.JobType jobType) {}
+  record JobReq(@NotBlank String title, String companyName, @NotBlank String description, @NotBlank String location, @Positive Integer salary, Job.WorkMode workMode, Job.JobType jobType, String skills) {}
   private final JobRepository jobs; private final UserRepository users; private final ApplicationRepository apps;
   public JobController(JobRepository j, UserRepository u, ApplicationRepository a){ jobs=j; users=u; apps=a; }
 
@@ -63,5 +63,6 @@ public class JobController {
     j.setSalary(r.salary());
     j.setWorkMode(r.workMode() != null ? r.workMode() : Job.WorkMode.ONSITE);
     j.setJobType(r.jobType() != null ? r.jobType() : Job.JobType.FULL_TIME);
+    j.setSkills(r.skills() == null ? null : r.skills().trim());
   }
 }

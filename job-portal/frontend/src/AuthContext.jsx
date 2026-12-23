@@ -3,7 +3,12 @@ const Ctx = createContext(null)
 export const useAuth = () => useContext(Ctx)
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(() => { const u = localStorage.getItem('user'); return u ? JSON.parse(u) : null })
-  const login = d => { localStorage.setItem('token', d.token); localStorage.setItem('user', JSON.stringify({ name: d.name, role: d.role })); setUser({ name: d.name, role: d.role }) }
+  const login = d => {
+    const u = { name: d.name, role: d.role, skills: d.skills || '' }
+    localStorage.setItem('token', d.token)
+    localStorage.setItem('user', JSON.stringify(u))
+    setUser(u)
+  }
   const updateUser = patch => setUser(prev => {
     const next = { ...prev, ...patch }
     localStorage.setItem('user', JSON.stringify(next))
