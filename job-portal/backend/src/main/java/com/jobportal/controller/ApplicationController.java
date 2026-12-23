@@ -82,4 +82,15 @@ public class ApplicationController {
     for (var ap : myApps) byStatus.merge(ap.getStatus().name(), 1L, Long::sum);
     return Map.of("totalJobs", myJobs.size(), "totalApplications", myApps.size(), "byStatus", byStatus);
   }
+  @DeleteMapping("/applications/{id}") @PreAuthorize("hasRole('CANDIDATE')")
+  public ResponseEntity<?> withdraw(@PathVariable Long id, Authentication a){
+    var ap = apps.findById(id).orElse(null);
+    if (ap == null) return ResponseEntity.notFound().build();
+    if (!ap.getCandidate().getEmail().equals(a.getName())) return ResponseEntity.status(403).build();
+    if (ap.getResumePath() != null) {
+      try { Files.deleteIfExists(Paths.get(ap.getResumePath()).toAbsolutePath().normalize()); } catch (Exception ignored) {}
+    }
+    apps.delete(ap);
+    return ResponseEntity.noContent().build();
+  }
 }

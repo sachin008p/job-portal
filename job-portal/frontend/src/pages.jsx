@@ -460,10 +460,19 @@ export function Dashboard() {
 function CandidateBoard() {
   const [apps, setApps] = useState([])
   const [filter, setFilter] = useState('ALL')
+  const [confirmWithdraw, setConfirmWithdraw] = useState(null)
   const [err, setErr] = useState('')
   useEffect(() => {
     api.get('/applications/my').then(r => setApps(r.data)).catch(x => setErr(errMsg(x)))
   }, [])
+  const withdraw = async id => {
+    setErr('')
+    try {
+      await api.delete(`/applications/${id}`)
+      setApps(prev => prev.filter(a => a.id !== id))
+      setConfirmWithdraw(null)
+    } catch (x) { setErr(errMsg(x)) }
+  }
   const statuses = ['ALL', 'APPLIED', 'SHORTLISTED', 'INTERVIEWING', 'HIRED', 'REJECTED']
   const shown = filter === 'ALL' ? apps : apps.filter(a => a.status === filter)
   return (<><h1>My applications</h1>
@@ -485,7 +494,12 @@ function CandidateBoard() {
     )}
     {!err && apps.length === 0 && <p className="empty">You have not applied to any job yet. Browse jobs and apply with your resume.</p>}
     {shown.map((a, idx) => <article key={a.id} className="job" style={{ '--i': idx }}>
-      <h2><Link className="job-link" to={`/jobs/${a.job.id}`}>{a.job.title}</Link></h2>
+      <div className="job-head">
+        <h2><Link className="job-link" to={`/jobs/${a.job.id}`}>{a.job.title}</Link></h2>
+        {confirmWithdraw === a.id
+          ? <div className="row"><button className="btn small danger" onClick={() => withdraw(a.id)}>Confirm</button><button className="btn small ghost" onClick={() => setConfirmWithdraw(null)}>Cancel</button></div>
+          : <button className="link" onClick={() => setConfirmWithdraw(a.id)}>Withdraw</button>}
+      </div>
       <p className="meta">{a.job.location} · applied {new Date(a.appliedAt).toLocaleDateString('en-IN')}</p>
       <span className={`tag ${a.status}`}>{a.status}</span>
       <ApplicationProgress status={a.status} />
@@ -559,6 +573,15 @@ function RecruiterBoard() {
     } catch (x) { setErr(errMsg(x)) }
     finally { setSavingEdit(false) }
   }
+  const exportCsv = (job, list) => {
+    const esc = v => `"${String(v ?? '').replaceAll('"', '""')}"`
+    const rows = [['Name', 'Email', 'Status', 'Applied At', 'Notes'], ...list.map(a => [a.candidate.name, a.candidate.email, a.status, a.appliedAt, a.notes || ''])]
+    const blob = new Blob([rows.map(r => r.map(esc).join(',')).join('\n')], { type: 'text/csv;charset=utf-8;' })
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = `${job.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-applicants.csv`
+    a.click()
+  }
 
   return (<><h1>My postings</h1>
     {err && <p className="error">{err}</p>}
@@ -608,8 +631,11 @@ function RecruiterBoard() {
             </div>
           </form>
         )}
-        {open === j.id && (apps[j.id]?.length ? <>
-          <input style={{ marginTop: 12 }} placeholder="Filter applicants by name or email…" value={appSearch} onChange={e => setAppSearch(e.target.value)} />
+        {open === j.id && <div className="drawer">{apps[j.id]?.length ? <>
+          <div className="row">
+            <input placeholder="Filter applicants by name or email…" value={appSearch} onChange={e => setAppSearch(e.target.value)} />
+            <button type="button" className="btn small ghost" onClick={() => exportCsv(j, apps[j.id])}>Export CSV</button>
+          </div>
           {apps[j.id].filter(a => !appSearch || `${a.candidate.name} ${a.candidate.email}`.toLowerCase().includes(appSearch.toLowerCase())).map(a => (
           <div key={a.id} className="applicant">
             <div>
@@ -629,6 +655,6 @@ function RecruiterBoard() {
             </div>
           </div>))}
         </>
-          : <p className="empty">No applicants yet.</p>)}
+          : <p className="empty">No applicants yet.</p>}</div>}
       </article>))}</>)
 }
